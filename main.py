@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Undervisited Radar: rank the Roblox games under 25k visits most likely to
-pass 100k visits within 30 days.
+"""Undervisited Radar: rank the Roblox games under 25k visits that are most
+likely to pass 100k visits within the next 30 days.
 
-Method: gradient-boosted trees (fitted offline on the 12 public practice
-snapshots, exported to weights.json) over per-game growth features, plus a
-platform-drift gate that outputs an empty list on nothing-weeks: the week
-counts as nothing when the platform's daily visits drifted down and the
-share of steady smooth growers is low.
+Approach: gradient-boosted trees (fitted offline on the 12 public practice
+snapshots and exported to weights.json) score each game from per-game
+growth features, and a platform-drift gate returns an empty list on
+nothing-weeks, when the platform's daily visits drifted down and the share
+of steady smooth growers is low.
 
-Reads one snapshot from $MAKEFUN_INPUT_DIR/<id>.in, writes the ranked list to
-$MAKEFUN_OUTPUT_DIR/<id>.out. Pure standard library, deterministic.
+Reads one snapshot from $MAKEFUN_INPUT_DIR/<id>.in and writes the ranked
+list to $MAKEFUN_OUTPUT_DIR/<id>.out. Pure standard library, deterministic.
 """
 import json
 import math
@@ -28,11 +28,11 @@ FEATURES = [
     "z_slope_sm", "z_growth3", "z_runrate", "z_log_pred", "z_fav_ratio", "z_sess",
 ]
 
-# nothing-week gate: platform drift and share of strong smooth growers.
-# The share counts smooth growers at slope_sm > 0.05 (not 0.10): at 0.10
-# the share does not separate the practice weeks at all -- a quiet week
-# can sit below a nothing-week (p03 0.068 vs p10 0.087) -- while at 0.05
-# it does, with a clear gap (nothing-weeks 0.081-0.091, breakout weeks
+# Nothing-week gate: the platform drift and the share of strong smooth
+# growers. The share counts smooth growers at slope_sm > 0.05 (not 0.10):
+# at 0.10 the share does not separate the practice weeks at all -- a quiet
+# week can sit below a nothing-week (p03 0.068 vs p10 0.087) -- while at
+# 0.05 it does, with a clear gap (nothing-weeks 0.081-0.091, breakout weeks
 # 0.144 and up). The gate threshold sits mid-gap.
 DRIFT_GATE = 1.075
 STRONG_GATE = 0.117
