@@ -4,7 +4,9 @@ pass 100k visits within 30 days.
 
 Method: gradient-boosted trees (fitted offline on the 12 public practice
 snapshots, exported to weights.json) over per-game growth features, plus a
-platform-drift gate that outputs an empty list on nothing-weeks.
+platform-drift gate that outputs an empty list on nothing-weeks: the week
+counts as nothing when the platform's daily visits drifted down and the
+share of steady smooth growers is low.
 
 Reads one snapshot from $MAKEFUN_INPUT_DIR/<id>.in, writes the ranked list to
 $MAKEFUN_OUTPUT_DIR/<id>.out. Pure standard library, deterministic.
@@ -26,9 +28,14 @@ FEATURES = [
     "z_slope_sm", "z_growth3", "z_runrate", "z_log_pred", "z_fav_ratio", "z_sess",
 ]
 
-# nothing-week gate: platform drift and share of strong smooth growers
+# nothing-week gate: platform drift and share of strong smooth growers.
+# The share counts smooth growers at slope_sm > 0.05 (not 0.10): at 0.10
+# the share does not separate the practice weeks at all -- a quiet week
+# can sit below a nothing-week (p03 0.068 vs p10 0.087) -- while at 0.05
+# it does, with a clear gap (nothing-weeks 0.081-0.091, breakout weeks
+# 0.144 and up). The gate threshold sits mid-gap.
 DRIFT_GATE = 1.075
-STRONG_GATE = 0.10
+STRONG_GATE = 0.117
 PICK_THRESHOLD = 0.25
 MIN_PICKS = 3
 MAX_PICKS = 10
@@ -132,11 +139,19 @@ def game_features(g):
 
 
 def snapshot_stats(games, feats):
-    """Platform drift + share of strong smooth growers (eligible games)."""
+    """Platform drift + share of strong smooth growers (eligible games).
+
+    A strong smooth grower is a game whose smoothed log-slope exceeds 0.05
+    a day with a clean fit (r2 > 0.8): steady growth, not a spike. In a
+    week where nothing breaks out the whole platform grows slower, so this
+    share runs low (0.081-0.091 on the practice nothing-weeks, 0.144 and up
+    on every breakout week); the 0.10 slope cutoff the first version used
+    counted too few growers to tell the kinds of week apart.
+    """
     first = _mean([sum(g["daily_visits"][:7]) for g in games])
     last = _mean([sum(g["daily_visits"][-7:]) for g in games])
     drift = last / max(first, 1.0)
-    strong = _mean([1.0 if (f["slope_sm"] > 0.1 and f["r2_sm"] > 0.8) else 0.0
+    strong = _mean([1.0 if (f["slope_sm"] > 0.05 and f["r2_sm"] > 0.8) else 0.0
                     for f in feats])
     return drift, strong
 
@@ -186,7 +201,12 @@ def rank_snapshot(snap, model):
         sd = math.sqrt(var) or 1.0
         for f in feats:
             f["z_" + nm] = (f[nm] - mu) / sd
-    # nothing-week gate: only when the series is a full 14 days
+    # Nothing-week gate: only when the series is a full 14 days. Both legs
+    # must agree the week is dead -- the platform drifted down (drift below
+    # 1.075) and almost no game is growing steadily (strong-grower share
+    # below 0.117). The share leg is what keeps a low-drift quiet week from
+    # being emptied by mistake: quiet weeks keep a healthy share of steady
+    # growers, nothing-weeks do not.
     if n_days >= 14:
         drift, strong = snapshot_stats(games, feats)
         if drift < DRIFT_GATE and strong < STRONG_GATE:
